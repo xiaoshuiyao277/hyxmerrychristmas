@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#020107">
+  <title>merrychristmas · 侯宇欣</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #020107; }
+    body { font-family: Georgia, "Times New Roman", "Noto Serif SC", serif; }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    .message {
+      position: fixed;
+      left: 50%;
+      bottom: 3vh;
+      z-index: 2;
+      display: grid;
+      gap: .55rem;
+      transform: translateX(-50%);
+      text-align: center;
+      color: #fff9fc;
+      text-shadow: 0 0 10px rgba(255, 194, 228, .95), 0 0 28px rgba(255, 91, 178, .6);
+      pointer-events: none;
+      animation: reveal 2s 6s ease both;
+    }
+    .message span { display: block; white-space: nowrap; }
+    .english { font-size: clamp(1.75rem, 3.5vw, 3.3rem); font-style: italic; letter-spacing: .025em; }
+    .name { font-size: clamp(1.2rem, 2vw, 1.8rem); letter-spacing: .32em; padding-left: .32em; }
+    @keyframes reveal {
+      from { opacity: 0; filter: blur(12px); transform: translate(-50%, 1rem); }
+      to { opacity: 1; filter: blur(0); transform: translate(-50%, 0); }
+    }
+    @media (max-width: 720px) {
+      .message { top: auto; bottom: 4vh; left: 50%; transform: translateX(-50%); text-align: center; }
+      .name { padding-left: .32em; }
+      @keyframes reveal {
+        from { opacity: 0; filter: blur(12px); transform: translate(-50%, 1.5rem); }
+        to { opacity: 1; filter: blur(0); transform: translate(-50%, 0); }
+      }
+    }
+    @media (prefers-reduced-motion: reduce) { .message { animation: none; } }
+    .music { position: fixed; right: max(18px, env(safe-area-inset-right)); top: max(18px, env(safe-area-inset-top)); z-index: 5; width: 46px; height: 46px; border-radius: 50%; border: 1px solid #ffbed94d; background: #151326a6; color: #ffe5f2; display: grid; place-items: center; cursor: pointer; }
+    .music svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+    .music[aria-pressed="true"] { box-shadow: 0 0 16px #f986c544; }
+    .music:focus-visible { outline: 2px solid #ffbed9; outline-offset: 4px; }
+  </style>
+</head>
+<body>
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <audio id="music" src="./music.mp3" loop preload="auto" autoplay></audio>
+  <button class="music" id="music-toggle" type="button" aria-label="播放音乐" aria-pressed="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/><path id="music-slash" d="M3 3l18 18"/></svg>
+  </button>
+  <main class="message" aria-label="merrychristmas 侯宇欣">
+    <span class="english">merrychristmas</span>
+    <span class="name">侯宇欣</span>
+  </main>
+  <script>
+    (() => {
+      const audio = document.getElementById('music');
+      const musicButton = document.getElementById('music-toggle');
+      const slash = document.getElementById('music-slash');
+      function syncMusic() {
+        const playing = !audio.paused;
+        musicButton.setAttribute('aria-pressed', String(playing));
+        musicButton.setAttribute('aria-label', playing ? '暂停音乐' : '播放音乐');
+        slash.style.display = playing ? 'none' : '';
+      }
+      audio.volume = .65;
+      audio.addEventListener('play', syncMusic);
+      audio.addEventListener('pause', syncMusic);
+      const startMusic = () => audio.play().catch(() => {});
+      startMusic();
+      document.addEventListener('pointerdown', event => {
+        if (!musicButton.contains(event.target)) startMusic();
+      }, {once:true});
+      musicButton.addEventListener('click', () => {
+        if (audio.paused) startMusic(); else audio.pause();
+      });
+      const canvas = document.getElementById('scene');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const TAU = Math.PI * 2;
+      const points = [];
+      const snow = [];
+      let width = 0, height = 0, dpr = 1, angle = 0, last = performance.now();
+      let elapsed = 0, nextBurst = 8;
+      const bursts = [];
+      const landscape = document.createElement('canvas');
+      const aurora = document.createElement('canvas');
+      aurora.width = 480; aurora.height = 180;
+      const ac = aurora.getContext('2d');
+      function environment(time) {
+        ac.clearRect(0,0,480,180);
+        // Low-resolution luminous curtains keep the moving sky inexpensive.
+        for (let band=0;band<3;band++) {
+          for (let x=0;x<480;x+=3) {
+            const y = 24 + band*20 + 17*Math.sin(x*.014+time*.19+band) + 9*Math.sin(x*.031-time*.13);
+            const g=ac.createLinearGradient(0,y-42,0,y+70);
+            g.addColorStop(0,'rgba(255,90,180,0)');
+            g.addColorStop(.48,'rgba(255,110,185,.14)');
+            g.addColorStop(.62,'rgba(255,170,220,.2)');
+            g.addColorStop(1,'rgba(255,100,175,0)');
+            ac.fillStyle=g; ac.fillRect(x,y-42,3,112);
+          }
+        }
+        ctx.drawImage(aurora,0,0,width,height*.46);
+        ctx.drawImage(landscape,0,0,width,height);
+      }
+      function fireworks(dt) {
+        if (elapsed>nextBurst) {
+          nextBurst=elapsed+rnd(2.2,3.8);
+          const x=width*(Math.random()<.5?rnd(.1,.3):rnd(.7,.9)), y=height*rnd(.14,.4);
+          for(let i=0;i<85;i++) {
+            const a=TAU*i/85, v=rnd(35,110);
+            bursts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:rnd(1.4,2.4),color:Math.random()<.5?'rgb(255,175,220)':'rgb(255,232,192)'});
+          }
+        }
+        for(let i=bursts.length-1;i>=0;i--) {
+          const b=bursts[i]; b.life-=dt;
+          if(b.life<=0) {bursts.splice(i,1);continue;}
+          b.x+=b.vx*dt; b.y+=b.vy*dt; b.vy+=19*dt; b.vx*=Math.exp(-dt*.35);
+          ctx.globalAlpha=Math.min(1,b.life);
+          ctx.drawImage(sprite(b.color),b.x-3,b.y-3,6,6);
+        }
+        ctx.globalAlpha=1;
+      }
+      let background, frameCos = 1, frameSin = 0, nextFrame = 0;
+      const sprites = new Map();
+      function sprite(color) {
+        // Rasterize each glow once; drawImage reuses the bitmap every frame.
+        if (sprites.has(color)) return sprites.get(color);
+        const tile = document.createElement('canvas');
+        tile.width = tile.height = 32;
+        const paint = tile.getContext('2d');
+        const halo = paint.createRadialGradient(16,16,0,16,16,16);
+        halo.addColorStop(0,color); halo.addColorStop(.13,color);
+        halo.addColorStop(.3,color.replace('rgb(', 'rgba(').replace(')', ',.35)'));
+        halo.addColorStop(1,color.replace('rgb(', 'rgba(').replace(')', ',0)'));
+        paint.fillStyle = halo; paint.fillRect(0,0,32,32);
+        sprites.set(color,tile); return tile;
+      }
+
+      const rnd = (min, max) => min + Math.random() * (max - min);
+      const add = (x, y, z, color, radius = 1.2, glow = 0) => {
+        const channels = color.match(/\d+/g).map(Number);
+        const tint = `rgb(${channels.map(v => Math.min(255, Math.round(v/24)*24)).join(',')})`;
+        points.push({ x, y, z, color: tint, radius, glow, sprite: sprite(tint) });
+      };
+
+      function buildTree() {
+        points.length = 0;
+        const treeHeight = 12;
+        const count = innerWidth < 720 ? 4200 : 6500;
+        for (let i = 0; i < count; i++) {
+          const spiral = i < count * .7;
+          const u = Math.random();
+          const h = Math.pow(u, spiral ? 1.6 : 1.9);
+          const y = treeHeight * h + .2 + rnd(-.06, .06);
+          let base = Math.pow(1 - h, 1.1) * (spiral ? 3.25 : 4.2);
+          base *= 1 + .16 * Math.max(0, Math.sin((h * 5.8 + .15) * TAU));
+          let r, a;
+          if (spiral) {
+            a = u * 9 * TAU + rnd(-.22, .22);
+            r = base * rnd(.86, 1.07);
+          } else {
+            a = Math.random() * TAU;
+            r = base * Math.sqrt(Math.random());
+          }
+          const bright = Math.random() < .085;
+          const mid = Math.max(.15, 1 - Math.abs(h - .55) * 1.5);
+          const g = bright ? rnd(235, 255) : 202 + 35 * mid + rnd(-10, 12);
+          const b = bright ? rnd(225, 255) : 225 + 20 * mid;
+          add(Math.cos(a) * r, y, Math.sin(a) * r, `rgb(255,${g|0},${b|0})`, bright ? 1.7 : 1.05, bright ? 7 : 2);
+        }
+
+        const rings = [4.6, 6, 7.4, 8.8, 10.2, 11.4];
+        for (let i = 0; i < 900; i++) {
+          const ring = rings[(Math.random() * rings.length) | 0];
+          const r = ring + rnd(-.25, .25);
+          const a = Math.random() * TAU;
+          const c = rnd(195, 255) | 0;
+          add(Math.cos(a) * r, -.25, Math.sin(a) * r, `rgb(${c},${c},255)`, 1.05, 5);
+        }
+
+        for (let i = 0; i < 300; i++) {
+          const c = rnd(210, 255) | 0;
+          add(rnd(-18, 18), rnd(3, 18), rnd(-18, 18), `rgb(${c},${c},255)`, rnd(.65, 1.35), 4);
+        }
+
+      }
+
+      function resize() {
+        dpr = Math.min(devicePixelRatio || 1, 1.25);
+        width = innerWidth; height = innerHeight;
+        canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        background = ctx.createRadialGradient(width*.62,height*.48,0,width*.62,height*.48,Math.max(width,height)*.72);
+        background.addColorStop(0,'#10071b'); background.addColorStop(.48,'#05020b'); background.addColorStop(1,'#010104');
+        landscape.width=Math.ceil(width); landscape.height=Math.ceil(height);
+        const lc=landscape.getContext('2d');
+        lc.fillStyle='#050d1b';
+        lc.beginPath();lc.moveTo(0,height*.64);
+        for(let x=0;x<=width+20;x+=20) lc.lineTo(x,height*(.64+.025*Math.sin(x*.007)));
+        lc.lineTo(width,height);lc.lineTo(0,height);lc.fill();
+        for(let layer=0;layer<2;layer++) {
+          lc.fillStyle=layer?'#030912':'#091524';
+          for(let x=-30;x<width+30;x+=rnd(20,55)) {
+            const base=height*(.63+layer*.06), h=rnd(30,95)*(height/900+.35);
+            for(let branch=0;branch<3;branch++) {
+              const y=base-h+branch*h*.22, w=h*(.16+branch*.065);
+              lc.beginPath();lc.moveTo(x,y);lc.lineTo(x-w,y+h*.5);lc.lineTo(x+w,y+h*.5);lc.fill();
+            }
+          }
+        }
+      }
+
+      function resetFlake(f = {}) {
+        f.x = rnd(0, width); f.y = rnd(-height * .25, -10); f.r = rnd(2.2, 6.8);
+        f.v = rnd(18, 48); f.drift = rnd(-9, 9); f.phase = rnd(0, TAU);
+        return f;
+      }
+
+      function project(p) {
+        const ca = frameCos, sa = frameSin;
+        const rx = p.x * ca - p.z * sa;
+        const rz = p.x * sa + p.z * ca;
+        const pitch = -.25, cp = Math.cos(pitch), sp = Math.sin(pitch);
+        const py = p.y * cp - rz * sp - 6;
+        const pz = p.y * sp + rz * cp + 23;
+        if (pz <= .1) return null;
+        const f = Math.min(height*1.02,width*1.35) / pz;
+        return { x: width*.5 + rx*f, y: height*.47 - py*f, z: pz, s: Math.max(.6, p.radius * (21/pz)) };
+      }
+
+      function draw(now) {
+        if (document.hidden || now < nextFrame) { requestAnimationFrame(draw); return; }
+        nextFrame = now + 1000/30 - 1;
+        const dt = Math.min(.04, (now-last)/1000); last = now;
+        elapsed += dt;
+        angle += dt * .27;
+        frameCos = Math.cos(angle); frameSin = Math.sin(angle);
+        ctx.fillStyle = background; ctx.fillRect(0,0,width,height);
+        environment(elapsed);
+        ctx.globalCompositeOperation = 'lighter';
+        for (const p of points) {
+          if(p.y>=0 && p.y<12.3 && Math.hypot(p.x,p.z)<7 && p.y<(1-Math.min(1,Math.max(0,(elapsed-1)/5)))*12.3) continue;
+          const q = project(p);
+          if (!q) continue;
+          if (q.x < -20 || q.x > width+20 || q.y < -20 || q.y > height+20) continue;
+          const size = Math.min(18, q.s * (p.glow > 5 ? 7 : 4));
+          ctx.drawImage(p.sprite,q.x-size/2,q.y-size/2,size,size);
+        }
+        ctx.shadowBlur = 0;
+        // A bright moving pen draws the opening spiral, then becomes the star.
+        const progress=Math.min(1,Math.max(0,(elapsed-1)/5));
+        const tip=project({x:0,y:12.8,z:0,radius:1});
+        if(tip && elapsed>1) {
+          ctx.drawImage(sprite('rgb(255,245,220)'),tip.x-20,tip.y-20,40,40);
+          ctx.strokeStyle='rgba(255,248,225,.85)';ctx.lineWidth=1;
+          const pulse=16+3*Math.sin(elapsed*2);
+          ctx.beginPath();ctx.moveTo(tip.x-pulse,tip.y);ctx.lineTo(tip.x+pulse,tip.y);ctx.moveTo(tip.x,tip.y-pulse*1.6);ctx.lineTo(tip.x,tip.y+pulse*1.6);ctx.stroke();
+        }
+        ctx.strokeStyle='rgba(255,236,215,.75)';ctx.lineWidth=.85;ctx.beginPath();
+        for(let i=0;i<=320*progress;i++) {
+          const h=1-i/320, a=h*TAU*9, r=(1-h)*4.2;
+          const q=project({x:Math.cos(a)*r,y:h*12.6,z:Math.sin(a)*r,radius:1});
+          if(q) {if(i===0)ctx.moveTo(q.x,q.y);else ctx.lineTo(q.x,q.y);}
+        }
+        ctx.stroke();
+        if(progress>0 && progress<1) {
+          const h=1-progress,a=h*TAU*9,r=progress*4.2;
+          const q=project({x:Math.cos(a)*r,y:h*12.6,z:Math.sin(a)*r,radius:1});
+          if(q) ctx.drawImage(sprite('rgb(255,245,220)'),q.x-16,q.y-16,32,32);
+        }
+        fireworks(dt);
+
+        for (const f of snow) {
+          f.y += f.v*dt; f.x += (f.drift + Math.sin(now*.0007+f.phase)*7)*dt;
+          if (f.y > height+20 || f.x < -20 || f.x > width+20) resetFlake(f);
+          const g = ctx.createRadialGradient(f.x,f.y,0,f.x,f.y,f.r*2.2);
+          g.addColorStop(0,'rgba(255,255,255,.95)'); g.addColorStop(.3,'rgba(255,245,255,.55)'); g.addColorStop(1,'rgba(255,255,255,0)');
+          ctx.fillStyle=g; ctx.beginPath(); ctx.arc(f.x,f.y,f.r*2.2,0,TAU); ctx.fill();
+        }
+        ctx.globalCompositeOperation = 'source-over';
+        requestAnimationFrame(draw);
+      }
+
+      resize(); buildTree();
+      for (let i=0;i<18;i++) { const f=resetFlake(); f.y=rnd(0,height); snow.push(f); }
+      addEventListener('resize', resize, {passive:true});
+      requestAnimationFrame(draw);
+    })();
+  </script>
+</body>
+</html>
